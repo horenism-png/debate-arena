@@ -1,32 +1,21 @@
-// This file runs on Netlify's server, keeping your API key secret!
+const { GoogleGenerativeAI } = require("@google/generative-ai");
+
 exports.handler = async (event, context) => {
-    // Only allow POST requests
-    if (event.httpMethod !== 'POST') {
-        return { statusCode: 405, body: 'Method Not Allowed' };
-    }
+  const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
+  const model = genAI.getGenerativeModel({ model: "gemini-1.5-flash" });
+
+  try {
+    const { message, history } = JSON.parse(event.body);
     
-    // API KEY is stored in Netlify environment variables (see Deployment Guide)
-    const apiKey = process.env.GEMINI_API_KEY; 
-    const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${apiKey}`;
+    const result = await model.generateContent(message);
+    const response = await result.response;
+    const text = response.text();
 
-    try {
-        const response = await fetch(apiUrl, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: event.body
-        });
-
-        const data = await response.json();
-        
-        return {
-            statusCode: 200,
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(data)
-        };
-    } catch (error) {
-        return {
-            statusCode: 500,
-            body: JSON.stringify({ error: "Failed to connect to AI" })
-        };
-    }
+    return {
+      statusCode: 200,
+      body: JSON.stringify({ reply: text }),
+    };
+  } catch (error) {
+    return { statusCode: 500, body: JSON.stringify({ error: error.message }) };
+  }
 };
