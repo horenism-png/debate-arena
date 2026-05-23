@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cyber-Debate Arena: Gemini-Powered Troll</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=swap');
+        body { font-family: 'Inter', sans-serif; background-color: #0f172a; color: #f8fafc; }
+        .ai-msg { border-left: 4px solid #ef4444; }
+        .user-msg { border-right: 4px solid #3b82f6; }
+    </style>
+</head>
+<body class="min-h-screen p-4 md:p-8">
+
+    <div id="app" class="max-w-5xl mx-auto">
+        <header class="mb-6 text-center">
+            <h1 class="text-4xl font-extrabold text-red-500">Cyber-Debate Arena <span class="text-xs text-red-800">v3.1 (AI-Troll)</span></h1>
+            <div class="mt-4 bg-slate-800 p-4 rounded-lg border border-slate-700">
+                <div class="flex justify-between items-center mb-2">
+                    <span class="text-sm font-bold text-slate-400">AI Troll Health: <span id="health-text">100</span>%</span>
+                    <span class="text-sm font-bold text-blue-400">Score: <span id="score-text">0</span></span>
+                </div>
+                <div class="w-full bg-slate-900 h-4 rounded-full overflow-hidden border border-slate-700">
+                    <div id="health-bar" class="bg-red-600 h-full transition-all duration-500" style="width: 100%"></div>
+                </div>
+            </div>
+        </header>
+
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+            <div class="md:col-span-1 bg-slate-800 p-6 rounded-2xl border border-slate-700">
+                <h2 class="text-lg font-bold mb-4 text-red-400">Target Protocols</h2>
+                <ul id="word-list" class="space-y-2 text-sm"></ul>
+            </div>
+
+            <div class="md:col-span-2 flex flex-col gap-6">
+                <div id="arena" class="bg-slate-900 border border-slate-700 rounded-2xl p-6 h-[400px] overflow-y-auto flex flex-col gap-4">
+                    <div class="ai-msg bg-slate-800 p-4 rounded-lg self-start border border-red-900">
+                        <p id="initial-msg" class="text-red-300">Loading AI personality matrix...</p>
+                    </div>
+                </div>
+
+                <div class="flex gap-2">
+                    <input type="text" id="user-input" class="flex-1 bg-slate-800 border border-slate-600 rounded-lg p-3 text-white focus:ring-2 focus:ring-red-500 outline-none" placeholder="Enter your argument...">
+                    <button id="send-btn" onclick="handleSend()" class="bg-red-600 hover:bg-red-700 px-6 py-2 rounded-lg font-bold transition">Transmit</button>
+                </div>
+            </div>
+        </div>
+
+        <div class="mt-12 bg-slate-900 p-6 rounded-2xl border border-indigo-900 shadow-xl">
+            <h2 class="text-indigo-400 font-bold mb-4 uppercase text-xs tracking-widest">Teacher Dashboard</h2>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <div class="space-y-4">
+                    <div>
+                        <label class="block text-xs text-slate-400 mb-1">Debate Topic</label>
+                        <textarea id="config-topic" class="w-full bg-slate-950 p-2 rounded border border-slate-800 text-sm text-slate-200" rows="2">Automation will replace all human security roles.</textarea>
+                    </div>
+                    <div>
+                        <label class="block text-xs text-slate-400 mb-1">Vocabulary (comma separated)</label>
+                        <textarea id="config-words" class="w-full bg-slate-950 p-2 rounded border border-slate-800 text-sm text-slate-200" rows="2">mitigate, vulnerability, scalability, redundancy, autonomous, integrity, overestimate</textarea>
+                    </div>
+                    <button onclick="resetGame()" class="w-full bg-indigo-600 hover:bg-indigo-500 text-white py-2 rounded font-bold text-sm">Update & Reset Arena</button>
+                </div>
+                <div id="teacher-log" class="bg-slate-950 p-4 h-32 overflow-y-auto text-xs text-slate-500 rounded border border-slate-800 font-mono">
+                    System active. Waiting for input...
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let targetWords = [];
+        let foundWords = new Set();
+        let score = 0;
+        let health = 100;
+        let chatHistory = [];
+
+        async function getGeminiResponse(userText) {
+            const apiUrl = `/.netlify/functions/chat`;
+            const systemPrompt = `You are a sarcastic, snarky, but brilliant English teacher who acts like an internet troll. Your goal is to debate the user on the provided topic. 
+            If the user uses one of these words [${targetWords.join(', ')}] incorrectly or just stuffs them in, call them out.
+            If they use them well, be begrudgingly impressed.
+            Respond in JSON format: { "response": "string", "foundWords": ["list of words found"], "scoreAdjustment": number, "healthAdjustment": number }.`;
+
+            const payload = {
+                contents: [...chatHistory, { role: "user", parts: [{ text: userText }] }],
+                systemInstruction: { parts: [{ text: systemPrompt }] },
+                generationConfig: { responseMimeType: "application/json" }
+            };
+
+            const response = await fetch(apiUrl, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+
+            const data = await response.json();
+            return JSON.parse(data.candidates[0].content.parts[0].text);
+        }
+
+        async function handleSend() {
+            const input = document.getElementById('user-input');
+            const text = input.value;
+            if(!text) return;
+
+            appendMessage(text, 'user');
+            input.value = '';
+            
+            try {
+                const aiResult = await getGeminiResponse(text);
+                appendMessage(aiResult.response, 'ai');
+                
+                // Process found words
+                aiResult.foundWords.forEach(word => {
+                    if(targetWords.includes(word) && !foundWords.has(word)) {
+                        foundWords.add(word);
+                        document.getElementById(`word-${word}`).className = "px-3 py-2 bg-green-900/50 rounded border border-green-700 text-green-300";
+                        updateStats(aiResult.scoreAdjustment, aiResult.healthAdjustment);
+                    }
+                });
+                
+                chatHistory.push({ role: "user", parts: [{ text: text }] });
+                chatHistory.push({ role: "model", parts: [{ text: aiResult.response }] });
+            } catch(e) {
+                appendMessage("The Troll is currently ignoring you. Refresh.", 'ai');
+            }
+        }
+
+        function updateStats(points, healthLoss) {
+            score += points;
+            health = Math.max(0, health - healthLoss);
+            document.getElementById('score-text').innerText = score;
+            document.getElementById('health-bar').style.width = `${health}%`;
+            document.getElementById('health-text').innerText = Math.round(health);
+            document.getElementById('teacher-log').innerHTML += `<br>> Stats updated: +${points} score, -${healthLoss} HP`;
+        }
+
+        function appendMessage(text, sender) {
+            const arena = document.getElementById('arena');
+            const div = document.createElement('div');
+            div.className = `p-4 rounded-lg max-w-[80%] ${sender === 'user' ? 'bg-blue-900/30 self-end border border-blue-800 user-msg' : 'bg-slate-800 self-start border border-slate-700 ai-msg'}`;
+            div.innerHTML = `<p class="text-xs font-bold opacity-50">${sender === 'user' ? 'YOU' : 'TROLL BOT'}</p><p class="mt-1">${text}</p>`;
+            arena.appendChild(div);
+            arena.scrollTop = arena.scrollHeight;
+        }
+
+        async function resetGame() {
+            targetWords = document.getElementById('config-words').value.split(',').map(w => w.trim().toLowerCase());
+            foundWords = new Set();
+            score = 0;
+            health = 100;
+            chatHistory = [];
+            
+            document.getElementById('score-text').innerText = '0';
+            document.getElementById('health-bar').style.width = '100%';
+            document.getElementById('health-text').innerText = '100';
+            
+            const wordListEl = document.getElementById('word-list');
+            wordListEl.innerHTML = '';
+            targetWords.forEach(word => {
+                const li = document.createElement('li');
+                li.id = `word-${word}`;
+                li.className = "px-3 py-2 bg-slate-900 rounded border border-slate-700 text-slate-400";
+                li.innerText = word;
+                wordListEl.appendChild(li);
+            });
+            
+            document.getElementById('arena').innerHTML = `<div class="ai-msg bg-slate-800 p-4 rounded-lg self-start border border-red-900"><p class="text-red-300">Loading opening argument...</p></div>`;
+            
+            try {
+                const topic = document.getElementById('config-topic').value;
+                const aiResult = await getGeminiResponse(`The debate topic is: "${topic}". Give a snarky, insulting opening statement to start the debate.`);
+                document.getElementById('arena').innerHTML = '';
+                appendMessage(aiResult.response, 'ai');
+                chatHistory.push({ role: "model", parts: [{ text: aiResult.response }] });
+            } catch(e) {
+                appendMessage("The Troll is hiding. Reset again.", 'ai');
+            }
+        }
+
+        resetGame();
+    </script>
+</body>
+</html>
